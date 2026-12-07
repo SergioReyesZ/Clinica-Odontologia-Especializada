@@ -181,7 +181,11 @@
         for (let i=0; i<offset; i++) html += '<div class="day empty"></div>';
         for (let n=1; n<=count; n++) {
             const d = localISO(new Date(month.getFullYear(),month.getMonth(),n));
-            const total = citas.filter(c => dateTimeForDay(c) === d && ACTIVE_STATES.includes(status(c))).length;
+            // El calendario muestra todas las citas excepto las canceladas,
+            // igual que la consulta general del calendario del odontólogo.
+            const total = citas.filter(c =>
+                dateTimeForDay(c) === d && status(c) !== "CANCELADA"
+            ).length;
             html += `<button type="button" class="day ${d===localISO(new Date())?"today":""} ${d===selectedDate?"selected":""}"
                 data-date="${d}" aria-label="${n}, ${total} citas">
                 <b>${n}</b>
@@ -213,10 +217,17 @@
                 .order("id");
             if(error)throw error;
             const rows=(data||[]).filter(o=>o.Usuarios);
+            const draVirginia=rows.find(o =>
+                normalize(`${o.Usuarios.nombre} ${o.Usuarios.apellido}`) ===
+                normalize("Virginia Hernandez Sanchez")
+            );
             selects.forEach((s,i)=>{
-                s.innerHTML='<option value="" disabled selected>Selecciona odontólogo</option>';
+                s.innerHTML='<option value="" disabled>Selecciona odontólogo</option>';
                 rows.forEach(o=>{const op=document.createElement("option");op.value=o.id;op.textContent=`${o.Usuarios.nombre} ${o.Usuarios.apellido}`;s.appendChild(op);});
-                if(previous[i]&&rows.some(o=>String(o.id)===String(previous[i])))s.value=previous[i];
+                const previousExists=previous[i]&&rows.some(o=>String(o.id)===String(previous[i]));
+                if(previousExists) s.value=previous[i];
+                else if(i===0 && draVirginia) s.value=String(draVirginia.id);
+                else if(i===1 && draVirginia && !previous[i]) s.value=String(draVirginia.id);
                 s.disabled=false;
             });
         }catch(err){console.error("No se pudieron cargar los odontólogos:",err);selects.forEach(s=>{s.innerHTML='<option value="">Error al cargar odontólogos</option>';s.disabled=false;});}
@@ -225,17 +236,28 @@
     async function openNewAppointment() {
         $("modalNuevaCita").style.display = "flex";
         $("formNuevaCita")?.reset();
-        $("cita-fecha").value = ""; $("cita-hora").value = "";
-        $("texto-fecha-seleccionada").textContent = "Selecciona una fecha";
+        const patientSearch = $("cita-paciente")?.closest(".paciente-autocomplete")?.querySelector(".busqueda-paciente-cita");
+        if (patientSearch) {
+            patientSearch.value = "";
+            patientSearch.setCustomValidity("");
+            const clearButton = patientSearch.parentElement?.querySelector(".limpiar-paciente-cita");
+            if (clearButton) clearButton.style.display = "none";
+        }
+        $("cita-fecha").value = selectedDate;
+        $("cita-hora").value = "";
+        $("texto-fecha-seleccionada").textContent = formatDate(selectedDate);
         $("calendario-flotante").style.display = "none";
         $("feedback-cita").textContent = "";
         slotCheckRequest++;
-        newCalMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        const fechaElegida = dateFromISO(selectedDate);
+        newCalMonth = new Date(fechaElegida.getFullYear(), fechaElegida.getMonth(), 1);
         populateAppointmentSelects();
+        setupPatientSearch();
         await populateDentistSelects();
         await loadDoctorSchedules("cita-odontologo", "new");
         renderNewDateCalendar();
         renderNewHours();
+        await checkNewSlots();
     }
 
     function closeNewAppointment() {
@@ -244,6 +266,206 @@
         $("feedback-cita").textContent = "";
         $("texto-fecha-seleccionada").textContent = "Selecciona una fecha";
         $("calendario-flotante").style.display = "none";
+    }
+
+    function setupPatientSearch() {
+        const select = $("cita-paciente");
+        if (!select || select.dataset.autocompleteReady === "true") return;
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "paciente-autocomplete";
+        select.parentElement.insertBefore(wrapper, select);
+        wrapper.appendChild(select);
+
+        const search = document.createElement("input");
+        search.type = "text";
+        search.className = "busqueda-paciente-cita";
+        search.placeholder = "Buscar paciente por nombre o apellido...";
+        search.setAttribute("aria-label", "Buscar paciente");
+        search.setAttribute("autocomplete", "off");
+        search.setAttribute("role", "combobox");
+        search.setAttribute("aria-autocomplete", "list");
+        search.setAttribute("aria-expanded", "false");
+        search.required = true;
+        // Espacio para el botón de limpiar, sin cambiar el aspecto general del campo.
+        search.style.paddingRight = "48px";
+        wrapper.insertBefore(search, select);
+
+        const clearButton = document.createElement("button");
+        clearButton.type = "button";
+        clearButton.className = "limpiar-paciente-cita";
+        clearButton.textContent = "×";
+        clearButton.setAttribute("aria-label", "Limpiar paciente");
+        Object.assign(clearButton.style, {
+            position: "absolute",
+            top: "50%",
+            right: "14px",
+            transform: "translateY(-50%)",
+            width: "28px",
+            height: "28px",
+            padding: "0",
+            border: "0",
+            borderRadius: "50%",
+            background: "#eef2f7",
+            color: "#64748b",
+            fontFamily: "Arial, sans-serif",
+            fontSize: "24px",
+            fontWeight: "400",
+            lineHeight: "24px",
+            display: "none",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+            zIndex: "2"
+        });
+        clearButton.addEventListener("mouseenter", () => {
+            clearButton.style.background = "#e2e8f0";
+            clearButton.style.color = "#1e293b";
+        });
+        clearButton.addEventListener("mouseleave", () => {
+            clearButton.style.background = "#eef2f7";
+            clearButton.style.color = "#64748b";
+        });
+        wrapper.appendChild(clearButton);
+
+        const list = document.createElement("div");
+        list.className = "sugerencias-paciente-cita";
+        list.setAttribute("role", "listbox");
+        list.hidden = true;
+        wrapper.appendChild(list);
+
+        const getOptions = () => Array.from(select.options)
+            .filter(option => option.value)
+            .map(option => ({ value: option.value, text: option.textContent.trim() }));
+
+        let visibleOptions = [];
+        let activeIndex = -1;
+
+        // El select original se conserva para enviar el ID real del paciente.
+        select.required = false;
+        select.tabIndex = -1;
+        select.setAttribute("aria-hidden", "true");
+        select.classList.add("select-paciente-oculto");
+
+        const updateClearButton = () => {
+            clearButton.style.display = search.value ? "flex" : "none";
+        };
+
+        const closeList = () => {
+            list.hidden = true;
+            search.setAttribute("aria-expanded", "false");
+            activeIndex = -1;
+        };
+
+        const choose = option => {
+            if (!option) return;
+            select.value = option.value;
+            search.value = option.text;
+            search.setCustomValidity("");
+            updateClearButton();
+            closeList();
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+
+        clearButton.addEventListener("mousedown", event => event.preventDefault());
+        clearButton.addEventListener("click", () => {
+            search.value = "";
+            select.value = "";
+            search.setCustomValidity("Selecciona un paciente de la lista.");
+            updateClearButton();
+            renderSuggestions();
+            search.focus();
+        });
+
+        const renderSuggestions = () => {
+            const query = normalize(search.value.trim());
+            const allOptions = getOptions();
+            visibleOptions = query
+                ? allOptions.filter(option => normalize(option.text).includes(query))
+                : allOptions;
+
+            list.innerHTML = "";
+            activeIndex = -1;
+
+            if (!visibleOptions.length) {
+                const empty = document.createElement("div");
+                empty.className = "sin-resultados-paciente-cita";
+                empty.textContent = "No se encontraron pacientes";
+                list.appendChild(empty);
+            } else {
+                visibleOptions.forEach((option, index) => {
+                    const item = document.createElement("button");
+                    item.type = "button";
+                    item.className = "sugerencia-paciente-cita";
+                    item.setAttribute("role", "option");
+                    item.setAttribute("aria-selected", "false");
+                    item.textContent = option.text;
+                    item.addEventListener("mousedown", event => event.preventDefault());
+                    item.addEventListener("click", () => choose(option));
+                    list.appendChild(item);
+                });
+            }
+
+            list.hidden = false;
+            search.setAttribute("aria-expanded", "true");
+        };
+
+        // Al enfocar/clicar se muestra la lista completa aunque el campo esté vacío.
+        search.addEventListener("focus", renderSuggestions);
+        search.addEventListener("click", renderSuggestions);
+
+        search.addEventListener("input", () => {
+            select.value = "";
+            search.setCustomValidity("Selecciona un paciente de la lista.");
+            updateClearButton();
+            renderSuggestions();
+        });
+
+        search.addEventListener("keydown", event => {
+            if (event.key === "Escape") {
+                closeList();
+                return;
+            }
+
+            if (list.hidden && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                renderSuggestions();
+            }
+
+            const items = Array.from(list.querySelectorAll(".sugerencia-paciente-cita"));
+            if (!items.length) return;
+
+            if (event.key === "ArrowDown") {
+                event.preventDefault();
+                activeIndex = Math.min(activeIndex + 1, items.length - 1);
+            } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                activeIndex = Math.max(activeIndex - 1, 0);
+            } else if (event.key === "Enter" && activeIndex >= 0) {
+                event.preventDefault();
+                choose(visibleOptions[activeIndex]);
+                return;
+            } else {
+                return;
+            }
+
+            items.forEach((item, index) => {
+                const active = index === activeIndex;
+                item.classList.toggle("activo", active);
+                item.setAttribute("aria-selected", String(active));
+            });
+            items[activeIndex]?.scrollIntoView({ block: "nearest" });
+        });
+
+        // Cierra las sugerencias al pulsar o enfocar cualquier otro control.
+        document.addEventListener("pointerdown", event => {
+            if (!wrapper.contains(event.target)) closeList();
+        }, true);
+        document.addEventListener("focusin", event => {
+            if (!wrapper.contains(event.target)) closeList();
+        }, true);
+
+        updateClearButton();
+        select.dataset.autocompleteReady = "true";
     }
 
     function populateAppointmentSelects() {
@@ -317,7 +539,13 @@
         for(let m=minutesOf(cfg.hora_inicio);m+30<=minutesOf(cfg.hora_fin);m+=30){
             const t=`${pad(Math.floor(m/60))}:${pad(m%60)}:00`,btn=document.createElement("button");
             btn.type="button";btn.className="btn-hora";btn.dataset.valor=t;btn.textContent=t.slice(0,5);
-            btn.addEventListener("click",()=>{if(btn.disabled)return;box.querySelectorAll(".btn-hora").forEach(x=>x.classList.remove("seleccionada"));btn.classList.add("seleccionada");$("cita-hora").value=t;});
+            btn.addEventListener("click",()=>{
+                if(btn.disabled)return;
+                box.querySelectorAll(".btn-hora").forEach(x=>x.classList.remove("seleccionada"));
+                btn.classList.add("seleccionada");
+                $("cita-hora").value=t;
+                showExistingAppointmentsNotice(Number(btn.dataset.citasExistentes||0));
+            });
             box.appendChild(btn);
         }
         if(!box.children.length)box.innerHTML="<p>No hay horarios configurados para este día.</p>";
@@ -340,63 +568,88 @@
 
     // Igual que adminDashboard: consulta la función RPC de Supabase,
     // no depende de la caché local de citas que puede estar desactualizada.
-    async function fetchOccupiedHours(date, doctorId, excludeId=null) {
+    async function fetchAppointmentsForDoctor(date, doctorId, excludeId=null) {
         const {data,error}=await client.rpc("obtener_horarios_ocupados",{p_fecha:date});
         if(error)throw error;
-        return (data||[]).filter(c=>String(c.odontologo)===String(doctorId)&&String(c.id)!==String(excludeId))
-            .map(c=>String(c.fecha_hora||"").includes("T")?String(c.fecha_hora).split("T")[1].slice(0,8):"");
+        return (data||[]).filter(c=>
+            String(c.odontologo)===String(doctorId) &&
+            String(c.id)!==String(excludeId) &&
+            String(c.fecha_hora||"").startsWith(String(date))
+        );
+    }
+
+    async function fetchOccupiedHours(date, doctorId, excludeId=null) {
+        const appointments = await fetchAppointmentsForDoctor(date, doctorId, excludeId);
+        return appointments.map(c=>{
+            const value=String(c.fecha_hora||"");
+            return value.includes("T") ? value.split("T")[1].slice(0,8) : "";
+        });
+    }
+
+    function appointmentCountAtTime(appointments, time) {
+        return appointments.filter(c=>{
+            const value=String(c.fecha_hora||"");
+            const hour=value.includes("T") ? value.split("T")[1].slice(0,8) : "";
+            return hour===time;
+        }).length;
+    }
+
+    function showExistingAppointmentsNotice(count, feedback=$("feedback-cita")) {
+        if(!feedback)return;
+        if(count>0){
+            feedback.textContent=`Ya existe ${count} ${count===1?"cita":"citas"} a esta hora. Puedes agendar otra si es necesario.`;
+            feedback.style.color="#9a6700";
+        }else{
+            feedback.textContent="";
+        }
     }
 
     async function checkNewSlots() {
         const date = $("cita-fecha")?.value;
         const doctor = $("cita-odontologo")?.value;
         const box = $("horarios-contenedor");
-        if (!box || !date) return;
+        if (!box || !date || !doctor) return;
 
         const requestId = ++slotCheckRequest;
         const buttons = [...box.querySelectorAll(".btn-hora")];
 
-        // Mientras se consulta Supabase, no permitir reservar a ciegas.
-        buttons.forEach(btn => {
-            btn.disabled = true;
-            btn.classList.add("ocupada");
-            btn.classList.remove("seleccionada");
-        });
-        $("cita-hora").value = "";
-
+        // Las citas existentes solo generan un aviso visual; no bloquean la hora.
         try {
-            const occupiedHours = await fetchOccupiedHours(date, doctor);
+            const appointments = await fetchAppointmentsForDoctor(date, doctor);
             if (requestId !== slotCheckRequest) return;
 
             buttons.forEach(btn => {
                 const value = btn.dataset.valor;
-                const occupied = occupiedHours.includes(value);
+                const count = appointmentCountAtTime(appointments, value);
                 const passed = hourAlreadyPassed(date, value);
-                const unavailable = occupied || passed;
 
-                btn.disabled = unavailable;
-                btn.classList.toggle("ocupada", unavailable);
+                btn.disabled = passed;
+                btn.classList.remove("ocupada");
+                btn.classList.toggle("con-citas", count > 0);
                 btn.classList.remove("seleccionada");
-                btn.title = occupied
-                    ? "Horario ocupado"
-                    : passed ? "Este horario ya pasó" : "Horario disponible";
-                btn.style.cursor = unavailable ? "not-allowed" : "pointer";
-                btn.style.backgroundColor = unavailable ? "#e2e8f0" : "";
-                btn.style.color = unavailable ? "#94a3b8" : "";
+                btn.dataset.citasExistentes = String(count);
+                btn.title = passed
+                    ? "Este horario ya pasó"
+                    : count > 0
+                        ? `Ya existe ${count} ${count === 1 ? "cita" : "citas"} a esta hora. Puedes seleccionar este horario.`
+                        : "Horario disponible";
+                btn.style.cursor = passed ? "not-allowed" : "pointer";
+                btn.style.backgroundColor = passed ? "#e2e8f0" : "";
+                btn.style.color = passed ? "#94a3b8" : "";
             });
         } catch (err) {
-            console.error("Error al verificar horarios ocupados:", err);
+            console.error("Error al consultar citas existentes:", err);
             if (requestId !== slotCheckRequest) return;
-
-            // Si no se pudo verificar disponibilidad, mantener todos bloqueados.
+            // Si falla la consulta del aviso, las horas futuras siguen seleccionables.
             buttons.forEach(btn => {
-                btn.disabled = true;
-                btn.classList.add("ocupada");
-                btn.title = "No se pudo verificar la disponibilidad";
+                const passed = hourAlreadyPassed(date, btn.dataset.valor);
+                btn.disabled = passed;
+                btn.classList.remove("ocupada", "con-citas");
+                btn.title = passed ? "Este horario ya pasó" : "No se pudo consultar cuántas citas existen";
+                btn.style.cursor = passed ? "not-allowed" : "pointer";
+                btn.style.backgroundColor = passed ? "#e2e8f0" : "";
+                btn.style.color = passed ? "#94a3b8" : "";
             });
-            $("feedback-cita").textContent =
-                "No se pudieron consultar los horarios. Intenta nuevamente.";
-            $("feedback-cita").style.color = "#dc2626";
         }
     }
 
@@ -423,16 +676,28 @@
             feedback.textContent = "Verificando disponibilidad...";
             feedback.style.color = "#2563eb";
 
-            // Comprobación en vivo igual que adminDashboard, justo antes del INSERT.
-            const occupiedHours = await fetchOccupiedHours(fecha, odontologo);
-            if (occupiedHours.includes(hora) || hourAlreadyPassed(fecha, hora)) {
-                feedback.textContent = "Ese horario ya está ocupado o ya pasó. Selecciona otro.";
+            // La coincidencia de horario informa cuántas citas hay, pero permite agendar.
+            let existingCount = 0;
+            try {
+                const appointmentsAtDate = await fetchAppointmentsForDoctor(fecha, odontologo);
+                existingCount = appointmentCountAtTime(appointmentsAtDate, hora);
+            } catch (lookupError) {
+                console.warn("No se pudo consultar el número de citas en este horario:", lookupError);
+            }
+            if (existingCount > 0) {
+                feedback.textContent = `Aviso: ya existe ${existingCount} ${existingCount === 1 ? "cita" : "citas"} a esta hora. Se permitirá agendar otra.`;
+                feedback.style.color = "#9a6700";
+            } else {
+                feedback.textContent = "Agendando cita...";
+            }
+
+            if (hourAlreadyPassed(fecha, hora)) {
+                feedback.textContent = "Ese horario ya pasó. Selecciona otro.";
                 feedback.style.color = "#dc2626";
                 await checkNewSlots();
                 return;
             }
 
-            feedback.textContent = "Agendando cita...";
             const {error} = await client.from("Citas").insert({
                 fecha_hora: `${fecha}T${hora}`,
                 estado: "PENDIENTE",
@@ -506,7 +771,18 @@
         for(let m=minutesOf(cfg.hora_inicio);m+30<=minutesOf(cfg.hora_fin);m+=30){
             const t=`${pad(Math.floor(m/60))}:${pad(m%60)}:00`,btn=document.createElement("button");
             btn.type="button";btn.className="btn-hora";btn.dataset.valor=t;btn.textContent=t.slice(0,5);
-            btn.addEventListener("click",()=>{if(btn.disabled)return;box.querySelectorAll(".btn-hora").forEach(x=>x.classList.remove("seleccionada"));btn.classList.add("seleccionada");$("mod-cita-hora-admin").value=t;});
+            btn.addEventListener("click",()=>{
+                if(btn.disabled)return;
+                box.querySelectorAll(".btn-hora").forEach(x=>x.classList.remove("seleccionada"));
+                btn.classList.add("seleccionada");
+                $("mod-cita-hora-admin").value=t;
+                const count=Number(btn.dataset.citasExistentes||0);
+                const feedback=$("feedback-modificar-admin");
+                if(count>0&&feedback){
+                    feedback.textContent=`Ya existe ${count} ${count===1?"cita":"citas"} a esta hora. Puedes guardar el cambio.`;
+                    feedback.style.color="#9a6700";
+                }else if(feedback){feedback.textContent="";}
+            });
             box.appendChild(btn);
         }
         const request=++modifySlotRequest,buttons=[...box.querySelectorAll(".btn-hora")];
@@ -519,14 +795,31 @@
             const occupied=await fetchOccupiedHours(date,$("mod-cita-odontologo-admin").value,id);
             if(request!==modifySlotRequest)return;
             buttons.forEach(btn=>{
-                const busy=occupied.includes(btn.dataset.valor)&&btn.dataset.valor!==slotToKeep;
+                const count=occupied.filter(value=>value===btn.dataset.valor).length;
                 const passed=hourAlreadyPassed(date,btn.dataset.valor)&&btn.dataset.valor!==slotToKeep;
-                btn.disabled=busy||passed;btn.classList.toggle("ocupada",btn.disabled);
-                btn.style.backgroundColor=btn.disabled?"#e2e8f0":"";btn.style.color=btn.disabled?"#94a3b8":"";btn.style.cursor=btn.disabled?"not-allowed":"pointer";
+                btn.disabled=passed;
+                btn.classList.remove("ocupada");
+                btn.classList.toggle("con-citas",count>0);
+                btn.dataset.citasExistentes=String(count);
+                btn.title=passed?"Este horario ya pasó":count>0?`Ya existe ${count} ${count===1?"cita":"citas"} a esta hora. Puedes seleccionar este horario.`:"Horario disponible";
+                btn.style.backgroundColor=passed?"#e2e8f0":"";
+                btn.style.color=passed?"#94a3b8":"";
+                btn.style.cursor=passed?"not-allowed":"pointer";
                 if(btn.dataset.valor===slotToKeep&&!btn.disabled)btn.classList.add("seleccionada");
             });
             $("mod-cita-hora-admin").value=oldTime||originalSlot||"";
-        }catch(err){console.error(err);buttons.forEach(b=>{b.disabled=true;b.classList.add("ocupada");});}
+        }catch(err){
+            console.error(err);
+            buttons.forEach(btn=>{
+                const passed=hourAlreadyPassed(date,btn.dataset.valor)&&btn.dataset.valor!==slotToKeep;
+                btn.disabled=passed;
+                btn.classList.remove("ocupada","con-citas");
+                btn.title=passed?"Este horario ya pasó":"No se pudo consultar cuántas citas existen";
+                btn.style.cursor=passed?"not-allowed":"pointer";
+                btn.style.backgroundColor=passed?"#e2e8f0":"";
+                btn.style.color=passed?"#94a3b8":"";
+            });
+        }
     }
 
     async function saveModify(e) {
@@ -536,20 +829,23 @@
         const doctor=$("mod-cita-odontologo-admin").value||"1";
         const feedback=$("feedback-modificar-admin"), btn=$("btnGuardarModificacionAdmin");
         if(!date||!time||!serviceId){feedback.textContent="Completa los campos y selecciona un horario.";return;}
-        const collision=citas.some(c=>String(c.id)!==String(id)&&dateTimeForDay(c)===date&&
-            String(c.odontologo||1)===String(doctor)&&timeOf(c.fecha_hora)===time.slice(0,5)&&ACTIVE_STATES.includes(status(c)));
-        if(collision){feedback.textContent="Ese horario ya está ocupado.";return;}
         try{
-            btn.disabled=true;feedback.textContent="Verificando disponibilidad...";
-            const occupiedNow=await fetchOccupiedHours(date,$("mod-cita-odontologo-admin").value,id);
-            const originalAppointment=citas.find(c=>String(c.id)===String(id));
-            const unchangedOriginalSlot=originalAppointment&&dateTimeForDay(originalAppointment)===date&&
-                time===timeOf(originalAppointment.fecha_hora)+":00";
-            if(occupiedNow.includes(time)&&!unchangedOriginalSlot){
-                feedback.textContent="Ese horario ya está ocupado. Selecciona otro.";
-                feedback.style.color="#dc2626";await renderModifyHours(date,id,null);return;
+            btn.disabled=true;feedback.textContent="Guardando cambios...";
+            let existingCount=0;
+            try{
+                const appointmentsAtDate=await fetchAppointmentsForDoctor(date,doctor,id);
+                existingCount=appointmentCountAtTime(appointmentsAtDate,time);
+            }catch(lookupError){
+                console.warn("No se pudo consultar el número de citas en este horario:",lookupError);
             }
-            feedback.textContent="Guardando cambios...";
+            if(existingCount>0){
+                feedback.textContent=`Aviso: ya existe ${existingCount} ${existingCount===1?"cita":"citas"} a esta hora. Se permitirá guardar el cambio.`;
+                feedback.style.color="#9a6700";
+            }
+            if(hourAlreadyPassed(date,time)){
+                feedback.textContent="Ese horario ya pasó. Selecciona otro.";
+                feedback.style.color="#dc2626";return;
+            }
             const {error}=await client.from("Citas").update({
                 servicio:Number(serviceId),odontologo:Number(doctor),fecha_hora:`${date}T${time}`
             }).eq("id",id);
