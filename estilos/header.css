@@ -641,3 +641,36 @@
         font-size: 1.1rem;
     }
 }
+
+/* ==========================================================
+   MODALES EN VENTANAS DE ESCRITORIO PEQUEÑAS
+   Se limita el formulario al 90% del espacio disponible y
+   se permite desplazamiento vertical sin alterar móvil.
+   ========================================================== */
+@media (min-width: 651px) {
+    .alerta-overlay {
+        padding: 5vh 0;
+        overflow-y: auto;
+        align-items: center;
+    }
+
+    .alerta-contenido {
+        width: 90%;
+        max-width: 620px;
+        max-height: 90vh;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    .alerta-body {
+        min-height: 0;
+    }
+}
+
+/* Espacio inferior para el enlace entre inicio de sesión y registro */
+@media (min-width: 651px) {
+    .texto-registro {
+        padding-bottom: 1rem;
+    }
+}

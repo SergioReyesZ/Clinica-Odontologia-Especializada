@@ -670,3 +670,348 @@
     cargarPacientes();
   });
 })();
+
+/* ==========================================================
+   IMPORTAR PACIENTES DESDE CSV / EXCEL A SUPABASE
+   - Acepta CSV, XLSX y XLS.
+   - Ignora el id exportado (Supabase genera uno nuevo).
+   - Conserva cliente cuando viene en el archivo.
+   - Fecha de nacimiento opcional.
+   - Evita duplicados exactos ya existentes.
+========================================================== */
+(() => {
+    "use strict";
+
+    let filasPreparadasImportacion = [];
+    let archivoImportacionValido = false;
+
+    const porId = (id) => document.getElementById(id);
+    const normalizarEncabezadoImportacion = (valor) => String(valor ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+
+    function normalizarFechaImportacion(valor) {
+        if (valor === null || valor === undefined || valor === "") return null;
+
+        if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+            const y = valor.getFullYear();
+            const m = String(valor.getMonth() + 1).padStart(2, "0");
+            const d = String(valor.getDate()).padStart(2, "0");
+            return `${y}-${m}-${d}`;
+        }
+
+        if (typeof valor === "number" && window.XLSX?.SSF?.parse_date_code) {
+            const fecha = window.XLSX.SSF.parse_date_code(valor);
+            if (fecha) {
+                return `${fecha.y}-${String(fecha.m).padStart(2, "0")}-${String(fecha.d).padStart(2, "0")}`;
+            }
+        }
+
+        const texto = String(valor).trim();
+        if (!texto) return null;
+
+        let partes;
+        if ((partes = texto.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/))) {
+            return validarFechaImportacion(+partes[1], +partes[2], +partes[3]);
+        }
+        if ((partes = texto.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/))) {
+            // Para formatos mexicanos se interpreta DD/MM/YYYY.
+            return validarFechaImportacion(+partes[3], +partes[2], +partes[1]);
+        }
+
+        const fecha = new Date(texto);
+        if (Number.isNaN(fecha.getTime())) return undefined;
+        return validarFechaImportacion(fecha.getFullYear(), fecha.getMonth() + 1, fecha.getDate());
+    }
+
+    function validarFechaImportacion(anio, mes, dia) {
+        const fecha = new Date(anio, mes - 1, dia);
+        if (fecha.getFullYear() !== anio || fecha.getMonth() !== mes - 1 || fecha.getDate() !== dia) {
+            return undefined;
+        }
+        const hoy = new Date();
+        hoy.setHours(0, 0, 0, 0);
+        if (fecha > hoy) return undefined;
+        return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+    }
+
+    function valorColumnaImportacion(fila, alias) {
+        const claves = Object.keys(fila);
+        const buscada = new Set(alias.map(normalizarEncabezadoImportacion));
+        const clave = claves.find(k => buscada.has(normalizarEncabezadoImportacion(k)));
+        return clave === undefined ? "" : fila[clave];
+    }
+
+    function normalizarSexoImportacion(valor) {
+        const sexo = String(valor ?? "").trim().toLowerCase();
+        if (["m", "masculino", "hombre"].includes(sexo)) return "M";
+        if (["f", "femenino", "mujer"].includes(sexo)) return "F";
+        return "";
+    }
+
+    function clavePacienteImportacion(p) {
+        const normalizar = v => String(v ?? "").normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+        return [
+            normalizar(p.nombre),
+            normalizar(p.apellido),
+            p.fecha_nac || "",
+            p.sexo || "",
+            p.cliente || ""
+        ].join("|");
+    }
+
+    function mostrarVistaPreviaImportacion(filas, invalidas = []) {
+        const resumen = porId("resumenImportacionPacientes");
+        const vista = porId("vistaPreviaImportacionPacientes");
+        const boton = porId("btnProcesarImportacionPacientes");
+
+        resumen.style.display = "block";
+        vista.style.display = "block";
+
+        resumen.textContent = `${filas.length} registro(s) válido(s) listos para revisar. ${invalidas.length} fila(s) con errores.`;
+
+        if (!filas.length) {
+            vista.textContent = "No hay registros válidos para importar.";
+            boton.disabled = true;
+            return;
+        }
+
+        const tabla = document.createElement("table");
+        const thead = document.createElement("thead");
+        const trHead = document.createElement("tr");
+        ["Nombre", "Apellidos", "Fecha de nacimiento", "Sexo"].forEach(t => {
+            const th = document.createElement("th");
+            th.textContent = t;
+            trHead.appendChild(th);
+        });
+        thead.appendChild(trHead);
+        tabla.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        filas.forEach(p => {
+            const tr = document.createElement("tr");
+            [p.nombre, p.apellido, p.fecha_nac || "Sin fecha", p.sexo].forEach(v => {
+                const td = document.createElement("td");
+                td.textContent = v;
+                tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+        });
+        tabla.appendChild(tbody);
+        vista.replaceChildren(tabla);
+
+        boton.disabled = filas.length === 0;
+    }
+
+    function convertirFilasImportacion(filasCrudas) {
+        const validas = [];
+        const invalidas = [];
+
+        filasCrudas.forEach((fila, indice) => {
+            const nombre = String(valorColumnaImportacion(fila, ["nombre", "nombres", "name"]) ?? "").trim();
+            const apellido = String(valorColumnaImportacion(fila, ["apellido", "apellidos", "surname"]) ?? "").trim();
+            const valorFecha = valorColumnaImportacion(fila, ["fecha_nac", "fecha nacimiento", "fecha de nacimiento", "fechanacimiento", "birthdate"]);
+            const sexo = normalizarSexoImportacion(valorColumnaImportacion(fila, ["sexo", "genero", "gender"]));
+            const cliente = String(valorColumnaImportacion(fila, ["cliente", "idcliente", "usuario", "usuarioid"]) ?? "").trim();
+            const avatar = String(valorColumnaImportacion(fila, ["avatar", "foto", "fotoperfil"]) ?? "").trim();
+
+            // Omite filas completamente vacías.
+            if (!nombre && !apellido && !String(valorFecha ?? "").trim() && !sexo && !cliente && !avatar) return;
+
+            const errores = [];
+            const regexNombre = /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s'-]{2,30}$/;
+            if (!regexNombre.test(nombre)) errores.push("nombre no válido");
+            if (!regexNombre.test(apellido)) errores.push("apellido no válido");
+            if (!sexo) errores.push("sexo debe ser M o F");
+
+            const fechaNac = normalizarFechaImportacion(valorFecha);
+            if (fechaNac === undefined) errores.push("fecha_nac no válida o futura");
+
+            if (errores.length) {
+                invalidas.push({ fila: indice + 2, errores: errores.join(", ") });
+                return;
+            }
+
+            const paciente = {
+                nombre,
+                apellido,
+                fecha_nac: fechaNac,
+                sexo,
+                cliente: cliente || null
+            };
+            if (avatar) paciente.avatar = avatar;
+            validas.push(paciente);
+        });
+
+        return { validas, invalidas };
+    }
+
+    window.abrirModalImportarPacientes = function () {
+        const modal = porId("modalImportarPacientes");
+        if (!modal) return;
+        modal.style.display = "flex";
+        porId("feedbackImportacionPacientes").textContent = "";
+        porId("resumenImportacionPacientes").style.display = "none";
+        porId("vistaPreviaImportacionPacientes").style.display = "none";
+        porId("archivoPacientesImportar").value = "";
+        porId("btnProcesarImportacionPacientes").disabled = true;
+        filasPreparadasImportacion = [];
+        archivoImportacionValido = false;
+    };
+
+    window.cerrarModalImportarPacientes = function () {
+        const modal = porId("modalImportarPacientes");
+        if (modal) modal.style.display = "none";
+    };
+
+    window.descargarPlantillaPacientes = function () {
+        const contenido = [
+            "nombre,apellido,fecha_nac,sexo,cliente,avatar",
+            "Juan,Perez,2000-05-20,M,,",
+            "Maria,Lopez,,F,,"
+        ].join("\r\n");
+        const blob = new Blob(["\ufeff" + contenido], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const enlace = document.createElement("a");
+        enlace.href = url;
+        enlace.download = "plantilla_pacientes.csv";
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        URL.revokeObjectURL(url);
+    };
+
+    document.addEventListener("DOMContentLoaded", () => {
+        const input = porId("archivoPacientesImportar");
+        const boton = porId("btnProcesarImportacionPacientes");
+        if (!input || !boton) return;
+
+        input.addEventListener("change", async () => {
+            const archivo = input.files?.[0];
+            const feedback = porId("feedbackImportacionPacientes");
+            filasPreparadasImportacion = [];
+            archivoImportacionValido = false;
+            boton.disabled = true;
+            feedback.style.color = "#64748b";
+            feedback.textContent = "";
+
+            if (!archivo) return;
+            if (!window.XLSX) {
+                feedback.style.color = "#dc2626";
+                feedback.textContent = "No se pudo cargar el lector de Excel/CSV. Revisa tu conexión e inténtalo de nuevo.";
+                return;
+            }
+
+            try {
+                const buffer = await archivo.arrayBuffer();
+                const libro = window.XLSX.read(buffer, { type: "array", cellDates: true });
+                const hoja = libro.Sheets[libro.SheetNames[0]];
+                if (!hoja) throw new Error("El archivo no contiene una hoja con datos.");
+
+                const filasCrudas = window.XLSX.utils.sheet_to_json(hoja, {
+                    defval: "",
+                    raw: true,
+                    blankrows: false
+                });
+                if (!filasCrudas.length) throw new Error("El archivo está vacío o no tiene encabezados.");
+
+                const resultado = convertirFilasImportacion(filasCrudas);
+                filasPreparadasImportacion = resultado.validas;
+                archivoImportacionValido = true;
+                mostrarVistaPreviaImportacion(resultado.validas, resultado.invalidas);
+
+                if (resultado.invalidas.length) {
+                    const detalle = resultado.invalidas.slice(0, 3)
+                        .map(x => `Fila ${x.fila}: ${x.errores}`)
+                        .join(" | ");
+                    feedback.style.color = "#b45309";
+                    feedback.textContent = `Revisa las filas con errores. ${detalle}`;
+                } else {
+                    feedback.style.color = "#15803d";
+                    feedback.textContent = "Archivo leído correctamente. Revisa la vista previa antes de importar.";
+                }
+            } catch (error) {
+                console.error("Error al leer archivo de pacientes:", error);
+                feedback.style.color = "#dc2626";
+                feedback.textContent = "No se pudo leer el archivo: " + error.message;
+            }
+        });
+
+        boton.addEventListener("click", async () => {
+            const feedback = porId("feedbackImportacionPacientes");
+            if (!archivoImportacionValido || !filasPreparadasImportacion.length) return;
+
+            boton.disabled = true;
+            input.disabled = true;
+            feedback.style.color = "#2563eb";
+            feedback.textContent = "Validando pacientes e importando a Supabase...";
+
+            try {
+                if (typeof client === "undefined") throw new Error("No se encontró la conexión con Supabase.");
+
+                const { data: authData, error: authError } = await client.auth.getUser();
+                if (authError) throw authError;
+                if (!authData?.user) throw new Error("No hay una sesión de administrador activa.");
+
+                // Los clientes vacíos se asignan al usuario que inició sesión.
+                const registros = filasPreparadasImportacion.map(p => ({
+                    ...p,
+                    cliente: p.cliente || authData.user.id
+                }));
+
+                // Evita volver a insertar exactamente el mismo paciente.
+                const { data: existentes, error: errorExistentes } = await client
+                    .from("Pacientes")
+                    .select("id,nombre,apellido,fecha_nac,sexo,cliente");
+                if (errorExistentes) throw errorExistentes;
+
+                const clavesExistentes = new Set((existentes || []).map(clavePacienteImportacion));
+                const clavesArchivo = new Set();
+                const nuevos = [];
+                let duplicados = 0;
+
+                registros.forEach(p => {
+                    const clave = clavePacienteImportacion(p);
+                    if (clavesExistentes.has(clave) || clavesArchivo.has(clave)) {
+                        duplicados++;
+                        return;
+                    }
+                    clavesArchivo.add(clave);
+                    nuevos.push(p);
+                });
+
+                if (!nuevos.length) {
+                    feedback.style.color = "#b45309";
+                    feedback.textContent = `No se insertó ningún paciente: los ${duplicados} registro(s) ya existen.`;
+                    input.disabled = false;
+                    boton.disabled = false;
+                    return;
+                }
+
+                let insertados = 0;
+                for (let i = 0; i < nuevos.length; i += 100) {
+                    const bloque = nuevos.slice(i, i + 100);
+                    const { error } = await client.from("Pacientes").insert(bloque);
+                    if (error) throw error;
+                    insertados += bloque.length;
+                }
+
+                feedback.style.color = "#15803d";
+                feedback.textContent = `Importación completada: ${insertados} paciente(s) registrado(s). ${duplicados} duplicado(s) omitido(s).`;
+                porId("resumenImportacionPacientes").textContent =
+                    `${insertados} paciente(s) insertado(s) · ${duplicados} duplicado(s) omitido(s).`;
+
+                setTimeout(() => window.location.reload(), 1500);
+            } catch (error) {
+                console.error("Error al importar pacientes:", error);
+                feedback.style.color = "#dc2626";
+                feedback.textContent = "No se pudo completar la importación: " + error.message;
+                input.disabled = false;
+                boton.disabled = false;
+            }
+        });
+    });
+})();

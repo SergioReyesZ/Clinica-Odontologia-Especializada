@@ -20,7 +20,7 @@
     <!-- ==========================================
  SKELETON PAGE - CARGA DEL DASHBOARD
 ========================================== -->
-    <div class="skeleton-page" aria-label="Cargando dashboard">
+    <div class="skeleton-page" aria-label="Cargando agenda del odontólogo">
 
         <!-- HEADER -->
         <div class="skeleton-header">
@@ -120,118 +120,127 @@
                 <h2 id="bienvenida-usuario"></h2>
                 <h1>Tu agenda profesional</h1>
                 <p>Consulta y administra visualmente tus citas asignadas.</p>
-                </p>
             </div>
 
             <img src="iconos/diente_kawaii.png" alt="">
         </div>
 
-        <div class="informacion">
-            <div class="citas">
-                <div class="encabezado">
-                    <div class="titulos">
-                        <p class="titulo"><i class="bi bi-calendar-week"></i> Próximas citas</p>
-                        <a id="ver" class="ver"><i class="bi bi-chevron-right"></i></a>
-                    </div>
+        <div class="agenda">
+            <div class="agenda-buscador">
+                <div class="buscador-campo">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" id="buscar-paciente" aria-label="Buscar citas por paciente o servicio"
+                        placeholder="Buscar por paciente o servicio..." autocomplete="off">
+                    <button type="button" id="limpiar-busqueda" aria-label="Limpiar búsqueda" hidden><i
+                            class="bi bi-x-lg"></i></button>
+                </div>
+                <span id="resultado-busqueda" role="status" aria-live="polite"></span>
+            </div>
 
-                    <hr class="linea">
+            <div class="agenda-header">
+                <div class="titulo-fecha">
+                    <p class="titulo">Agenda</p>
+                    <p id="mes-anio-actual">Octubre 2026</p>
                 </div>
 
-                <div class="agenda" id="agenda">
-                    <div class="agenda-buscador">
-                        <div class="buscador-campo">
-                            <i class="bi bi-search" aria-hidden="true"></i>
-                            <input type="search" id="buscar-paciente" aria-label="Buscar citas por paciente o servicio"
-                                placeholder="Buscar por paciente o servicio..." autocomplete="off">
-                            <button type="button" id="limpiar-busqueda" aria-label="Limpiar búsqueda" hidden><i
-                                    class="bi bi-x-lg"></i></button>
-                        </div>
-                        <span id="resultado-busqueda" role="status" aria-live="polite"></span>
-                    </div>
+                <div class="botones-fecha">
+                    <button type="button" id="btn-anterior" class="btnfecha izquierda">
+                        <i class="bi bi-chevron-left"></i>
+                    </button>
 
-                    <div class="agenda-header">
-                        <div class="titulo-fecha">
-                            <p class="titulo">Agenda</p>
-                            <p id="mes-anio-actual">Octubre 2026</p>
-                        </div>
+                    <div class="agenda-calendario-anchor" id="agendaCalendarioAnchor">
+                        <button type="button" id="btn-hoy" class="btnfecha actual">
+                            Hoy
+                        </button>
 
-                        <div class="botones-fecha">
-                            <button type="button" id="btn-anterior" class="btnfecha izquierda">
-                                <i class="bi bi-chevron-left"></i>
-                            </button>
+                        <!-- Calendario flotante -->
+                        <div class="cal-container agenda-calendario-popover" id="modalCalendarioAgenda"
+                            style="display: none;">
 
-                            <div class="agenda-calendario-anchor" id="agendaCalendarioAnchor">
-                                <button type="button" id="btn-hoy" class="btnfecha actual">
-                                    Hoy
+                            <div class="cal-mes-nav">
+                                <button type="button" id="agenda-prev-month">
+                                    <i class="bi bi-chevron-left"></i>
                                 </button>
 
-                                <!-- Calendario flotante -->
-                                <div class="cal-container agenda-calendario-popover" id="modalCalendarioAgenda"
-                                    style="display: none;">
+                                <h4 id="agenda-mes-anio"></h4>
 
-                                    <div class="cal-mes-nav">
-                                        <button type="button" id="agenda-prev-month">
-                                            <i class="bi bi-chevron-left"></i>
-                                        </button>
-
-                                        <h4 id="agenda-mes-anio"></h4>
-
-                                        <button type="button" id="agenda-next-month">
-                                            <i class="bi bi-chevron-right"></i>
-                                        </button>
-                                    </div>
-
-                                    <div class="cal-grid">
-                                        <div class="cal-dow">Do</div>
-                                        <div class="cal-dow">Lu</div>
-                                        <div class="cal-dow">Ma</div>
-                                        <div class="cal-dow">Mi</div>
-                                        <div class="cal-dow">Ju</div>
-                                        <div class="cal-dow">Vi</div>
-                                        <div class="cal-dow">Sá</div>
-
-                                        <div id="agenda-dias-calendario" class="dias-grid"></div>
-                                    </div>
-
-                                    <button type="button" class="btn agregar-cita ancho-total" id="agenda-btn-hoy">
-                                        Ir a hoy
-                                    </button>
-                                </div>
+                                <button type="button" id="agenda-next-month">
+                                    <i class="bi bi-chevron-right"></i>
+                                </button>
                             </div>
 
-                            <button type="button" id="btn-siguiente" class="btnfecha derecha">
-                                <i class="bi bi-chevron-right"></i>
+                            <div class="cal-grid">
+                                <div class="cal-dow">Do</div>
+                                <div class="cal-dow">Lu</div>
+                                <div class="cal-dow">Ma</div>
+                                <div class="cal-dow">Mi</div>
+                                <div class="cal-dow">Ju</div>
+                                <div class="cal-dow">Vi</div>
+                                <div class="cal-dow">Sá</div>
+
+                                <div id="agenda-dias-calendario" class="dias-grid"></div>
+                            </div>
+
+                            <button type="button" class="btn agregar-cita ancho-total" id="agenda-btn-hoy">
+                                Ir a hoy
                             </button>
                         </div>
                     </div>
 
-                    <div class="div-dias" id="contenedor-dias">
-
-                    </div>
-                    <hr>
-                    <div class="citas">
-                        <div class="titulo-fecha">
-                            <p class="titulo" id="titulo-citas-dia">Citas del día</p>
-                            <p id="contador-citas-agenda">Cargando citas...</p>
-                        </div>
-
-                        <select id="filtro-servicio-citas" class="select">
-                            <option value="">Todos los servicios</option>
-                        </select>
-                    </div>
-
-                    <div id="lista-citas-agenda">
-                        <p style="text-align:center; padding:20px;">
-                            Cargando citas...
-                        </p>
-                    </div>
-
+                    <button type="button" id="btn-siguiente" class="btnfecha derecha">
+                        <i class="bi bi-chevron-right"></i>
+                    </button>
                 </div>
+            </div>
+
+            <div class="div-dias" id="contenedor-dias">
 
             </div>
+            <hr>
+            <div class="citas">
+                <div class="titulo-fecha">
+                    <p class="titulo" id="titulo-citas-dia">Citas del día</p>
+                    <p id="contador-citas-agenda">Cargando citas...</p>
+                </div>
+
+                <select id="filtro-servicio-citas" class="select">
+                    <option value="">Todos los servicios</option>
+                </select>
+            </div>
+
+            <div id="lista-citas-agenda">
+                <p style="text-align:center; padding:20px;">
+                    Cargando citas...
+                </p>
+            </div>
+
         </div>
+
     </div>
-</body>
+
+        <!-- MODAL: AGREGAR / EDITAR DESCRIPCIÓN DE CITA -->
+        <div class="modal-overlay" id="modalDescripcionCita" style="display:none;">
+            <div class="modal-contenido modal-descripcion-cita">
+                <div class="modal-header">
+                    <h3><i class="bi bi-journal-text"></i> Descripción de la cita</h3>
+                    <button type="button" class="btn-cerrar" id="cerrarModalDescripcion" aria-label="Cerrar">
+                        <i class="bi bi-x"></i>
+                    </button>
+                </div>
+                <form id="formDescripcionCita" class="formulario-cita">
+                    <div class="campo">
+                        <label for="textoDescripcionCita">Descripción</label>
+                        <textarea id="textoDescripcionCita" rows="5" maxlength="2000"
+                            placeholder="Escribe la descripción o las observaciones de esta cita..."></textarea>
+                        <small style="color:#64748b;">Máximo 2000 caracteres.</small>
+                    </div>
+                    <p id="feedbackDescripcionCita" role="status" style="text-align:center;"></p>
+                    <button type="submit" class="btn agregar-cita ancho-total" id="guardarDescripcionCita">
+                        Guardar descripción
+                    </button>
+                </form>
+            </div>
+        </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="scripts/app.js"></script>
@@ -241,10 +250,5 @@
 <script src="scripts/comprobante.js"></script>
 <script src="scripts/odontologo.js"></script>
 <script src="scripts/dashCitas.js"></script>
-
 </body>
-
-</html>
-
-
 </html>

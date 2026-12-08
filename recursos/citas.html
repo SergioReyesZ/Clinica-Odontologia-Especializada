@@ -91,26 +91,40 @@
                             <option>Cancelada</option>
                         </select><button class="soft" id="clearFilters">Limpiar</button>
                     </div>
-                    <div class="calendar-head"><button class="soft" id="prevMonth">‹</button>
-                        <h3 id="calendarLabel"></h3><button class="soft" id="nextMonth">›</button><button class="soft"
-                            id="todayMonth">Hoy</button>
-                    </div>
-                    <div class="calendar" id="calendar"></div>
-                    <h3>Registros de citas</h3>
-                    <div class="tablewrap">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Folio / fecha</th>
-                                    <th>Paciente</th>
-                                    <th>Servicio</th>
-                                    <th>Odontólogo</th>
-                                    <th>Estado</th>
-                                    <th>Acciones</th>
-                                </tr>
-                            </thead>
-                            <tbody id="appointmentsBody"></tbody>
-                        </table>
+                    <div class="citas-dos-columnas">
+                        <section class="calendario-columna">
+                            <div class="calendar-head">
+                                <h3><i class="bi bi-calendar3"></i> Calendario de citas</h3>
+                                <div class="calendar-controls">
+                                    <button class="soft" id="prevMonth" type="button" aria-label="Mes anterior">‹</button>
+                                    <h3 id="calendarLabel"></h3>
+                                    <button class="soft" id="nextMonth" type="button" aria-label="Mes siguiente">›</button>
+                                    <button class="soft" id="todayMonth" type="button">Hoy</button>
+                                </div>
+                            </div>
+                            <div class="calendar" id="calendar"></div>
+                        </section>
+                        <section class="registros-columna">
+                            <div class="registros-head">
+                                <h3><i class="bi bi-list-check"></i> Registros de citas</h3>
+                                <span id="contador-citas-dia" class="contador-citas-dia">Total del día: 0 citas</span>
+                            </div>
+                            <div class="tablewrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Folio / fecha</th>
+                                            <th>Paciente</th>
+                                            <th>Servicio</th>
+                                            <th>Odontólogo</th>
+                                            <th>Estado</th>
+                                            <th>Acciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="appointmentsBody"></tbody>
+                                </table>
+                            </div>
+                        </section>
                     </div>
                 </div>
             </section>

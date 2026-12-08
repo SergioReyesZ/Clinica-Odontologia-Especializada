@@ -130,6 +130,13 @@
         const tbody = $("appointmentsBody");
         if (!tbody) return;
         const rows = filteredAppointments();
+        const totalDia = citas.filter(c =>
+            dateTimeForDay(c) === selectedDate && status(c) !== "CANCELADA"
+        ).length;
+        const contador = $("contador-citas-dia");
+        if (contador) {
+            contador.textContent = `Total del día: ${totalDia} ${totalDia === 1 ? "cita" : "citas"} (sin canceladas) · Mostrando: ${rows.length}`;
+        }
         tbody.innerHTML = rows.map(c => {
             const st = status(c);
             const date = dateTimeForDay(c);
@@ -170,6 +177,31 @@
         return TIMES.every(t => occupied.has(`1|${t}`));
     }
 
+    function matchingAppointmentDates() {
+        const q = normalize($("searchAppointment")?.value || "");
+        const serviceId = $("filterService")?.value || "";
+        const state = ($("filterStatus")?.value || "").toUpperCase();
+        const matches = new Set();
+
+        if (!q && !serviceId) return matches;
+
+        citas.forEach(c => {
+            if (!c.fecha_hora || status(c) === "CANCELADA") return;
+            if (serviceId && String(c.servicio) !== String(serviceId)) return;
+            if (state && status(c) !== state) return;
+
+            const searchable = normalize([
+                patientName(c.paciente),
+                serviceName(c.servicio)
+            ].join(" "));
+
+            if (!q || searchable.includes(q)) {
+                matches.add(dateTimeForDay(c));
+            }
+        });
+        return matches;
+    }
+
     function renderCalendar() {
         const calendar = $("calendar");
         if (!calendar) return;
@@ -177,6 +209,7 @@
         const count = new Date(month.getFullYear(), month.getMonth()+1, 0).getDate();
         const offset = (first.getDay()+6)%7;
         $("calendarLabel").textContent = first.toLocaleDateString("es-MX", {month:"long",year:"numeric"});
+        const fechasCoincidentes = matchingAppointmentDates();
         let html = ["L","M","M","J","V","S","D"].map(x => `<div class="day-name">${x}</div>`).join("");
         for (let i=0; i<offset; i++) html += '<div class="day empty"></div>';
         for (let n=1; n<=count; n++) {
@@ -186,8 +219,8 @@
             const total = citas.filter(c =>
                 dateTimeForDay(c) === d && status(c) !== "CANCELADA"
             ).length;
-            html += `<button type="button" class="day ${d===localISO(new Date())?"today":""} ${d===selectedDate?"selected":""}"
-                data-date="${d}" aria-label="${n}, ${total} citas">
+            html += `<button type="button" class="day ${d===localISO(new Date())?"today":""} ${d===selectedDate?"selected":""} ${fechasCoincidentes.has(d)?"coincide-busqueda":""}"
+                data-date="${d}" aria-label="${n}, ${total} citas" title="${fechasCoincidentes.has(d)?"Hay citas que coinciden con la búsqueda":""}">
                 <b>${n}</b>
                 ${allSlotsFull(d) ? '<span class="day-full-dot" title="Sin horarios disponibles"></span>' : ''}
                 ${total ? `<small>${total} cita${total===1?"":"s"}</small>` : ""}
@@ -202,6 +235,11 @@
     }
 
     function selectDate(date) {
+        if (date !== selectedDate) {
+            if ($("searchAppointment")) $("searchAppointment").value = "";
+            if ($("filterService")) $("filterService").value = "";
+            if ($("filterStatus")) $("filterStatus").value = "";
+        }
         selectedDate = date;
         render();
     }
@@ -919,9 +957,9 @@ function descargarComprobante(id, paciente, servicio, fecha, hora, costo) {
     }
 
     function bindEvents() {
-        $("searchAppointment")?.addEventListener("input",renderTable);
-        $("filterService")?.addEventListener("change",renderTable);
-        $("filterStatus")?.addEventListener("change",renderTable);
+        $("searchAppointment")?.addEventListener("input",render);
+        $("filterService")?.addEventListener("change",render);
+        $("filterStatus")?.addEventListener("change",render);
         $("clearFilters")?.addEventListener("click",()=>{
             $("searchAppointment").value="";$("filterService").value="";$("filterStatus").value="";
             render();

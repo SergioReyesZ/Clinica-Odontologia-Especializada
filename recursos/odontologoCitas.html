@@ -66,26 +66,56 @@
                         </select>
                         <button class="soft" id="clearFilters" type="button">Limpiar</button>
                     </div>
-                    <div class="calendar-head">
-                        <button class="soft" id="prevMonth" type="button" aria-label="Mes anterior">‹</button>
-                        <h3 id="calendarLabel"></h3>
-                        <button class="soft" id="nextMonth" type="button" aria-label="Mes siguiente">›</button>
-                        <button class="soft" id="todayMonth" type="button">Hoy</button>
-                    </div>
-                    <div class="calendar" id="calendar" aria-label="Calendario de citas"></div>
-                    <h3>Registros de citas</h3>
-                    <div class="tablewrap">
-                        <table>
-                            <thead><tr>
-                                <th>Folio / fecha</th><th>Paciente</th><th>Servicio</th><th>Odontólogo</th><th>Estado</th><th>Acciones</th>
-                            </tr></thead>
-                            <tbody id="appointmentsBody"><tr><td colspan="6" class="emptymsg">Cargando tus citas...</td></tr></tbody>
-                        </table>
+                    <div class="citas-dos-columnas">
+                        <section class="calendario-columna">
+                            <div class="calendar-head">
+                                <h3><i class="bi bi-calendar3"></i> Calendario de citas</h3>
+                                <div class="calendar-controls">
+                                    <button class="soft" id="prevMonth" type="button" aria-label="Mes anterior">‹</button>
+                                    <h3 id="calendarLabel"></h3>
+                                    <button class="soft" id="nextMonth" type="button" aria-label="Mes siguiente">›</button>
+                                    <button class="soft" id="todayMonth" type="button">Hoy</button>
+                                </div>
+                            </div>
+                            <div class="calendar" id="calendar" aria-label="Calendario de citas"></div>
+                        </section>
+                        <section class="registros-columna">
+                            <div class="registros-head">
+                                <h3><i class="bi bi-list-check"></i> Registros de citas</h3>
+                                <span id="contador-citas-dia" class="contador-citas-dia">Total del día: 0 citas</span>
+                            </div>
+                            <div class="tablewrap">
+                                <table>
+                                    <thead><tr>
+                                        <th>Folio / fecha</th><th>Paciente</th><th>Servicio</th><th>Odontólogo</th><th>Estado</th><th>Descripción</th><th>Acciones</th>
+                                    </tr></thead>
+                                    <tbody id="appointmentsBody"><tr><td colspan="7" class="emptymsg">Cargando tus citas...</td></tr></tbody>
+                                </table>
+                            </div>
+                        </section>
                     </div>
                 </div>
             </section>
         </main>
     </div>
+    <div class="modal-overlay" id="modalVerDescripcionCita" style="display:none;">
+        <div class="modal-contenido" style="max-width:560px;">
+            <div class="modal-header">
+                <h3><i class="bi bi-journal-text"></i> Descripción de la cita</h3>
+                <button type="button" class="btn-cerrar" id="cerrarDescripcionCita" aria-label="Cerrar"><i class="bi bi-x"></i></button>
+            </div>
+            <div class="formulario-cita">
+                <div class="campo">
+                    <label for="textoDescripcionCita">Descripción / notas</label>
+                    <textarea id="textoDescripcionCita" rows="6" maxlength="2000" placeholder="Agrega una descripción o nota para esta cita..."></textarea>
+                    <small class="ayuda-campo">Puedes agregar o modificar las notas de esta cita.</small>
+                </div>
+                <button type="button" class="btn agregar-cita ancho-total" id="btnGuardarDescripcionCita">Guardar cambios</button>
+                <button type="button" class="btn soft ancho-total" id="btnCerrarDescripcionCita">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
         <script src="../scripts/skeleton.js"></script>
     <script src="../scripts/app.js"></script>
@@ -93,7 +123,7 @@
     <script src="../scripts/odontologoHeader.js"></script>
     <script src="../scripts/notificaciones.js"></script>
     <script src="../scripts/odontologo.js"></script>
+    <script src="../scripts/comprobante.js"></script>
     <script src="../scripts/odontologoCitas.js"></script>
-        <script src="../scripts/comprobante.js"></script>
 </body>
 </html>

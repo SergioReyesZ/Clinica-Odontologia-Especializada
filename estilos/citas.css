@@ -1363,3 +1363,124 @@ td,
     border-color: #2563eb !important;
     color: #fff !important;
 }
+
+
+/* ==========================================================
+   DISTRIBUCIÓN EN DOS COLUMNAS: CALENDARIO Y REGISTROS
+   En escritorio cada sección ocupa la mitad del panel.
+   En móvil se apilan para conservar la lectura y el scroll.
+========================================================== */
+.citas-modulo .citas-dos-columnas{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:20px;
+    align-items:start;
+    width:100%;
+}
+.citas-modulo .calendario-columna,
+.citas-modulo .registros-columna{
+    min-width:0;
+    padding:18px;
+    background:#fff;
+    border:1px solid #eaf0f7;
+    border-radius:18px;
+    box-shadow:0 5px 20px #1b2a4709;
+}
+.citas-modulo .calendar-head{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    margin:0 0 16px;
+}
+.citas-modulo .calendar-head > h3,
+.citas-modulo .registros-head h3{
+    margin:0;
+    font-size:17px;
+    color:#1b2a47;
+}
+.citas-modulo .calendar-head > h3 i,
+.citas-modulo .registros-head h3 i{
+    color:#0056e0;
+    margin-right:6px;
+}
+.citas-modulo .calendar-controls{
+    display:flex;
+    align-items:center;
+    gap:7px;
+}
+.citas-modulo .calendar-controls #calendarLabel{
+    min-width:105px;
+    margin:0;
+    text-align:center;
+    text-transform:capitalize;
+    font-size:14px;
+}
+.citas-modulo .calendar{
+    gap:6px;
+}
+.citas-modulo .day{
+    min-height:76px;
+    border-radius:12px;
+}
+.citas-modulo .registros-head{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    margin:0 0 14px;
+}
+.citas-modulo .registros-columna .tablewrap{
+    max-width:100%;
+    overflow-x:auto;
+    border-radius:10px;
+}
+.citas-modulo .registros-columna table{
+    min-width:650px;
+}
+@media (max-width: 900px){
+    .citas-modulo .citas-dos-columnas{
+        grid-template-columns:minmax(0,1fr);
+    }
+}
+@media (max-width: 650px){
+    .citas-modulo .citas-dos-columnas{gap:14px}
+    .citas-modulo .calendario-columna,
+    .citas-modulo .registros-columna{padding:13px;border-radius:16px}
+    .citas-modulo .calendar-head{align-items:flex-start}
+    .citas-modulo .calendar-controls{width:100%;justify-content:space-between}
+    .citas-modulo .day{min-height:58px}
+}
+
+.citas-modulo .contador-citas-dia{
+    display:inline-flex;
+    align-items:center;
+    max-width:100%;
+    padding:7px 10px;
+    border:1px solid #bfdbfe;
+    border-radius:10px;
+    background:#eff6ff;
+    color:#1d4ed8;
+    font-size:12px;
+    font-weight:700;
+    line-height:1.45;
+}
+.citas-modulo .day.coincide-busqueda{
+    position:relative;
+    border:2px solid #2563eb;
+    background:#dbeafe;
+    color:#1d4ed8;
+    box-shadow:0 0 0 3px rgba(37,99,235,.10);
+}
+.citas-modulo .day.coincide-busqueda::after{
+    content:"";
+    position:absolute;
+    right:7px;
+    bottom:7px;
+    width:7px;
+    height:7px;
+    border-radius:50%;
+    background:#2563eb;
+}

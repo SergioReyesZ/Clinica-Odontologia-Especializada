@@ -119,10 +119,10 @@ if (formNuevoPaciente) {
                 return false;
             }
 
-            if (!fechaNac || !sexo) {
+            if (!sexo) {
                 feedbackPaciente.style.color = "#e74c3c";
                 feedbackPaciente.textContent =
-                    "Completa todos los campos.";
+                    "Selecciona el género del paciente.";
                 return false;
             }
 
@@ -142,7 +142,7 @@ if (formNuevoPaciente) {
                     {
                         nombre: nombre,
                         apellido: apellido,
-                        fecha_nac: fechaNac,
+                        fecha_nac: fechaNac || null,
                         sexo: sexo,
                         cliente: user.id
                     }
@@ -508,7 +508,7 @@ async function cargarSelectsModalCita() {
 
             const { data: servicios, error } = await client
                 .from('Servicios')
-                .select('id, nombre')
+                .select('id, nombre, costo')
                 .order('nombre', { ascending: true });
 
             if (error) {
@@ -519,7 +519,7 @@ async function cargarSelectsModalCita() {
                 '<option value="" disabled selected>Selecciona servicio</option>' +
 
                 (servicios || []).map(s => `
-                    <option value="${s.id}">
+                    <option value="${s.id}" data-costo="${s.costo || 0}">
                         ${s.nombre}
                     </option>
                 `).join('');
@@ -685,6 +685,7 @@ async function inicializarAgendaAdmin() {
 
         // Primera carga: mostrar las citas del día actual
         actualizarCitasVisiblesAdmin(fechaAgendaAdmin);
+        actualizarConteoCitasPorDiaAdmin();
 
     } catch (error) {
         console.error("Error al cargar las citas del administrador:", error);
@@ -693,6 +694,129 @@ async function inicializarAgendaAdmin() {
         document.getElementById("contador-citas-agenda").textContent =
             "Error al consultar";
     }
+}
+
+/* ==========================================================
+   RESALTAR EN EL CALENDARIO LOS DÍAS CON COINCIDENCIAS
+   La búsqueda recorre todas las fechas, no solo el día activo.
+========================================================== */
+function obtenerFechasCoincidentesAdmin(){
+    const buscador=document.getElementById("buscar-paciente");
+    const filtro=document.getElementById("filtro-servicio-citas");
+    const q=normalizarTextoAdmin(buscador?.value||"");
+    const servicioSeleccionado=filtro?.value||"";
+    const fechas=new Set();
+
+    if(!q&&!servicioSeleccionado)return fechas;
+
+    citasAdminCache.forEach(cita=>{
+        if(!cita.fecha_hora||String(cita.estado||"").toUpperCase()==="CANCELADA")return;
+        if(servicioSeleccionado&&String(cita.servicio)!==String(servicioSeleccionado))return;
+
+        const paciente=pacientesAdminCache.find(p=>String(p.id)===String(cita.paciente));
+        const servicio=serviciosAdminCache.find(s=>String(s.id)===String(cita.servicio));
+        const nombrePaciente=`${paciente?.nombre||""} ${paciente?.apellido||""}`;
+        const nombreServicio=servicio?.nombre||"";
+
+        if(!q||
+            normalizarTextoAdmin(nombrePaciente).includes(q)||
+            normalizarTextoAdmin(nombreServicio).includes(q)){
+            fechas.add(fechaLocalAdmin(cita.fecha_hora));
+        }
+    });
+    return fechas;
+}
+
+function actualizarResaltadoCalendarioAdmin(){
+    const fechas=obtenerFechasCoincidentesAdmin();
+
+    // Calendario mensual flotante: cada botón representa un día del mes visible.
+    const contenedorMes=document.getElementById("agenda-dias-calendario");
+    const etiquetaMes=document.getElementById("agenda-mes-anio");
+    if(contenedorMes&&etiquetaMes){
+        const partes=normalizarTextoAdmin(etiquetaMes.textContent).match(/([a-zñ]+)\s+(\d{4})/);
+        const meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+        if(partes){
+            const mes=meses.indexOf(partes[1]);
+            const anio=Number(partes[2]);
+            contenedorMes.querySelectorAll(".cal-day").forEach(btn=>{
+                const dia=Number(btn.textContent.trim());
+                if(mes<0||!dia)return;
+                const iso=`${anio}-${String(mes+1).padStart(2,"0")}-${String(dia).padStart(2,"0")}`;
+                btn.dataset.fecha=iso;
+                btn.classList.toggle("coincide-busqueda",fechas.has(iso));
+                btn.title=fechas.has(iso)?"Hay citas que coinciden con la búsqueda":"";
+            });
+        }
+    }
+
+    // Cinta de siete días: el día central corresponde a la fecha activa.
+    const cinta=document.getElementById("contenedor-dias");
+    if(cinta){
+        const dias=[...cinta.querySelectorAll(".dia")];
+        dias.forEach((dia,index)=>{
+            const fecha=new Date(fechaAgendaAdmin);
+            fecha.setDate(fecha.getDate()+index-3);
+            const iso=fechaLocalAdmin(fecha);
+            dia.dataset.fecha=iso;
+            dia.classList.toggle("tiene-coincidencias",fechas.has(iso));
+            dia.title=fechas.has(iso)?"Hay citas que coinciden con la búsqueda":"";
+        });
+    }
+}
+
+function actualizarConteoCitasPorDiaAdmin(){
+    const cinta = document.getElementById("contenedor-dias");
+    if (!cinta || !fechaAgendaAdmin) return;
+
+    const dias = [...cinta.querySelectorAll(".dia")];
+    dias.forEach((dia, index) => {
+        // La cinta muestra tres días antes, el día seleccionado y tres después.
+        const fecha = new Date(fechaAgendaAdmin);
+        fecha.setHours(0, 0, 0, 0);
+        fecha.setDate(fecha.getDate() + index - 3);
+        const fechaISO = fechaLocalAdmin(fecha);
+
+        const cantidad = citasAdminCache.filter(cita =>
+            cita.fecha_hora &&
+            fechaLocalAdmin(cita.fecha_hora) === fechaISO &&
+            String(cita.estado || "").toUpperCase() !== "CANCELADA"
+        ).length;
+
+        let etiqueta = dia.querySelector(".cantidad-citas-dia");
+
+        // No mostrar el contador en el día seleccionado ni en días sin citas.
+        if (fechaISO === fechaLocalAdmin(fechaAgendaAdmin) || cantidad === 0) {
+            if (etiqueta) etiqueta.remove();
+        } else {
+            if (!etiqueta) {
+                etiqueta = document.createElement("span");
+                etiqueta.className = "cantidad-citas-dia";
+                dia.insertBefore(etiqueta, dia.firstChild);
+            }
+
+            const texto = `${cantidad} ${cantidad === 1 ? "cita" : "citas"}`;
+            if (etiqueta.textContent !== texto) {
+                etiqueta.textContent = texto;
+            }
+        }
+
+        dia.dataset.fecha = fechaISO;
+    });
+}
+
+function instalarObservadoresResaltadoAgendaAdmin(){
+    const ids=["agenda-dias-calendario","contenedor-dias"];
+    ids.forEach(id=>{
+        const nodo=document.getElementById(id);
+        if(!nodo||nodo.dataset.resaltadoObserver==="true")return;
+        const observer=new MutationObserver(()=>{
+            actualizarResaltadoCalendarioAdmin();
+            actualizarConteoCitasPorDiaAdmin();
+        });
+        observer.observe(nodo,{childList:true,subtree:true});
+        nodo.dataset.resaltadoObserver="true";
+    });
 }
 
 function actualizarCitasVisiblesAdmin(fecha) {
@@ -704,20 +828,31 @@ function actualizarCitasVisiblesAdmin(fecha) {
 
     if (!lista) return;
 
+    const fechaNuevaISO = fechaLocalAdmin(fecha);
+    const fechaAnteriorISO = fechaLocalAdmin(fechaAgendaAdmin);
+
+    // Al cambiar de día se limpian automáticamente los filtros de paciente/servicio.
+    if (fechaNuevaISO !== fechaAnteriorISO) {
+        if (buscador) buscador.value = "";
+        if (filtroServicio) filtroServicio.value = "";
+        const limpiar = document.getElementById("limpiar-busqueda");
+        if (limpiar) limpiar.hidden = true;
+    }
+
     fechaAgendaAdmin = new Date(fecha);
 
     const fechaBuscada = fechaLocalAdmin(fechaAgendaAdmin);
     const servicioSeleccionado = filtroServicio?.value || "";
     const busqueda = normalizarTextoAdmin(buscador?.value || "");
+    const citasDelDia = citasAdminCache.filter(cita =>
+        cita.fecha_hora &&
+        fechaLocalAdmin(cita.fecha_hora) === fechaBuscada &&
+        String(cita.estado || "").toUpperCase() !== "CANCELADA"
+    );
+    const totalDia = citasDelDia.length;
 
-    const citasFiltradas = citasAdminCache
+    const citasFiltradas = citasDelDia
         .filter(cita => {
-            if (!cita.fecha_hora) return false;
-
-            // Filtrar por el día seleccionado en el calendario
-            const fechaCita = fechaLocalAdmin(cita.fecha_hora);
-
-            if (fechaCita !== fechaBuscada) return false;
 
             // Filtrar por servicio
             if (
@@ -765,13 +900,14 @@ function actualizarCitasVisiblesAdmin(fecha) {
 
     if (contador) {
         contador.textContent =
-            `${citasFiltradas.length} ${citasFiltradas.length === 1
-                ? "cita encontrada"
-                : "citas encontradas"
-            }`;
+            `Total del día: ${totalDia} ${totalDia === 1 ? "cita" : "citas"} (sin canceladas) · Mostrando: ${citasFiltradas.length}`;
+        contador.setAttribute("title",
+            `${totalDia} citas registradas para este día, incluyendo pendientes, confirmadas y terminadas. Las canceladas no se cuentan.`);
     }
 
     lista.innerHTML = "";
+    actualizarResaltadoCalendarioAdmin();
+    actualizarConteoCitasPorDiaAdmin();
 
     if (citasFiltradas.length === 0) {
         const mensaje = crearElementoAdmin(
@@ -1042,10 +1178,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     filtroServicio?.addEventListener("change", () => {
         actualizarCitasVisiblesAdmin(fechaAgendaAdmin);
+        actualizarResaltadoCalendarioAdmin();
     });
 
     buscador?.addEventListener("input", () => {
         actualizarCitasVisiblesAdmin(fechaAgendaAdmin);
+        actualizarResaltadoCalendarioAdmin();
 
         if (limpiarBusqueda) {
             limpiarBusqueda.hidden = !buscador.value;
@@ -1060,8 +1198,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         limpiarBusqueda.hidden = true;
         actualizarCitasVisiblesAdmin(fechaAgendaAdmin);
+        actualizarResaltadoCalendarioAdmin();
     });
 
+    instalarObservadoresResaltadoAgendaAdmin();
     inicializarAgendaAdmin();
 });
 
@@ -1607,9 +1747,98 @@ async function cargarOdontologosModalesAdmin(){
             s.innerHTML='<option value="" disabled selected>Selecciona odontólogo</option>';
             rows.forEach(o=>{const op=document.createElement("option");op.value=o.id;op.textContent=`${o.Usuarios.nombre} ${o.Usuarios.apellido}`;s.appendChild(op);});
             if(selected[i]&&rows.some(o=>String(o.id)===String(selected[i])))s.value=selected[i];
+            else if(i===0){
+                const preferida=rows.find(o=>normalizarDiaAdmin(`${o.Usuarios.nombre} ${o.Usuarios.apellido}`)===normalizarDiaAdmin("Virginia Hernandez Sanchez"));
+                if(preferida)s.value=String(preferida.id);
+            }
             s.disabled=false;
         });
     }catch(e){console.error("Error cargando odontólogos:",e);selects.forEach(s=>{s.innerHTML='<option value="">No se pudieron cargar los odontólogos</option>';s.disabled=false;});}
+}
+
+/* ==========================================================
+   AUTOCOMPLETADO DE PACIENTES EN EL MODAL DE NUEVA CITA
+   Permite escribir para filtrar o elegir directamente de la lista.
+========================================================== */
+function configurarBusquedaPacienteCitaAdmin(){
+    const select=document.getElementById("cita-paciente");
+    if(!select||select.dataset.autocompleteReady==="true")return;
+
+    const wrapper=document.createElement("div");
+    wrapper.className="paciente-autocomplete-admin";
+    select.parentElement.insertBefore(wrapper,select);
+    wrapper.appendChild(select);
+
+    const input=document.createElement("input");
+    input.type="search";
+    input.className="busqueda-paciente-cita-admin";
+    input.placeholder="Buscar paciente por nombre o apellido...";
+    input.autocomplete="off";
+    input.setAttribute("aria-label","Buscar paciente");
+    input.required=true;
+    wrapper.insertBefore(input,select);
+
+    const lista=document.createElement("div");
+    lista.className="sugerencias-paciente-cita-admin";
+    lista.hidden=true;
+    wrapper.appendChild(lista);
+
+    select.required=false;
+    select.tabIndex=-1;
+    select.setAttribute("aria-hidden","true");
+    select.classList.add("select-paciente-oculto-admin");
+
+    const normalizar=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+    const cerrar=()=>{lista.hidden=true;};
+    const opciones=()=>Array.from(select.options).filter(o=>o.value);
+    const elegir=o=>{
+        if(!o)return;
+        select.value=o.value;
+        input.value=o.textContent.trim();
+        input.setCustomValidity("");
+        cerrar();
+        select.dispatchEvent(new Event("change",{bubbles:true}));
+    };
+    const render=()=>{
+        const q=normalizar(input.value);
+        const filtradas=opciones().filter(o=>!q||normalizar(o.textContent).includes(q));
+        lista.innerHTML="";
+        if(!filtradas.length){
+            const vacio=document.createElement("div");
+            vacio.className="sin-resultados-paciente-cita-admin";
+            vacio.textContent="No se encontraron pacientes";
+            lista.appendChild(vacio);
+        }else{
+            filtradas.forEach(o=>{
+                const item=document.createElement("button");
+                item.type="button";
+                item.className="sugerencia-paciente-cita-admin";
+                item.textContent=o.textContent.trim();
+                item.addEventListener("mousedown",e=>e.preventDefault());
+                item.addEventListener("click",()=>elegir(o));
+                lista.appendChild(item);
+            });
+        }
+        lista.hidden=false;
+    };
+
+    input.addEventListener("focus",render);
+    input.addEventListener("click",render);
+    input.addEventListener("input",()=>{
+        select.value="";
+        input.setCustomValidity("Selecciona un paciente de la lista.");
+        render();
+    });
+    input.addEventListener("keydown",e=>{
+        if(e.key==="Escape")cerrar();
+        if(e.key==="Enter"&&!lista.hidden){
+            const primera=lista.querySelector(".sugerencia-paciente-cita-admin");
+            if(primera){e.preventDefault();primera.click();}
+        }
+    });
+    document.addEventListener("pointerdown",e=>{if(!wrapper.contains(e.target))cerrar();},true);
+    select.dataset.autocompleteReady="true";
+    input.value="";
 }
 
 /* ==========================================================
@@ -1654,7 +1883,21 @@ function crearBotonesHorarioAdmin(contenedor, configuracion, fecha, inputHora, o
     for(let m=inicio;m+30<=fin;m+=30){
         const valor=horaFormatoAdmin(m),btn=document.createElement("button");
         btn.type="button";btn.className="btn-hora";btn.textContent=valor.slice(0,5);btn.dataset.valor=valor;
-        btn.addEventListener("click",()=>{if(btn.disabled)return;contenedor.querySelectorAll(".btn-hora").forEach(x=>x.classList.remove("seleccionada"));btn.classList.add("seleccionada");document.getElementById(inputHora).value=valor;});
+        btn.addEventListener("click",()=>{
+            if(btn.disabled)return;
+            contenedor.querySelectorAll(".btn-hora").forEach(x=>x.classList.remove("seleccionada"));
+            btn.classList.add("seleccionada");
+            document.getElementById(inputHora).value=valor;
+            const feedback=document.getElementById(inputHora==="cita-hora"?"feedback-cita":"feedback-modificar-admin");
+            const count=Number(btn.dataset.citasExistentes||0);
+            if(feedback){
+                feedback.textContent=count>0
+                    ? `Aviso: ya existe ${count} ${count===1?"cita":"citas"} a esta hora. Puedes seleccionar este horario.`
+                    : "";
+                feedback.style.color="#9a6700";
+            }
+            if(typeof onSelect==="function")onSelect(valor,btn);
+        });
         contenedor.appendChild(btn);cantidad++;
     }
     if(!cantidad)contenedor.innerHTML="<p>No hay horarios configurados para este día.</p>";
@@ -1663,27 +1906,49 @@ async function verificarDisponibilidadAdmin(fecha, odontologo, contenedor, horaO
     if(!fecha||!odontologo||!contenedor)return;
     const solicitud=solicitudTipo==="modificar"?++solicitudModAdmin:++solicitudNuevaAdmin;
     const botones=[...contenedor.querySelectorAll(".btn-hora")];
-    botones.forEach(b=>{b.disabled=true;b.title="Verificando disponibilidad";});
+    botones.forEach(b=>{b.disabled=true;b.title="Consultando citas existentes...";});
     try{
         const {data,error}=await client.rpc("obtener_horarios_ocupados",{p_fecha:fecha});
         if(error)throw error;
-        const horas=(data||[]).filter(c=>String(c.odontologo)===String(odontologo)&&String(c.id)!==String(idCitaExcluir))
-            .map(c=>{const raw=String(c.fecha_hora||"");return raw.includes("T")?raw.split("T")[1].slice(0,8):"";});
+        const citasHora=(data||[]).filter(c=>
+            String(c.odontologo)===String(odontologo) &&
+            String(c.id)!==String(idCitaExcluir) &&
+            String(c.fecha_hora||"").startsWith(fecha)
+        );
         if(solicitud!==(solicitudTipo==="modificar"?solicitudModAdmin:solicitudNuevaAdmin))return;
         botones.forEach(btn=>{
-            const ocupada=horas.includes(btn.dataset.valor)&&btn.dataset.valor!==horaOriginal;
-            const pasada=horaYaPaso(fecha,btn.dataset.valor)&&btn.dataset.valor!==horaOriginal;
-            const bloqueado=ocupada||pasada;
-            btn.disabled=bloqueado;btn.classList.toggle("ocupada",bloqueado);
-            btn.title=ocupada?"Horario ocupado":pasada?"Este horario ya pasó":"Horario disponible";
-            btn.style.backgroundColor=bloqueado?"#e2e8f0":"";btn.style.color=bloqueado?"#94a3b8":"";btn.style.cursor=bloqueado?"not-allowed":"pointer";
-            if(btn.dataset.valor===horaOriginal&&!bloqueado)btn.classList.add("seleccionada");
+            const count=citasHora.filter(c=>{
+                const raw=String(c.fecha_hora||"");
+                return raw.includes("T")&&raw.split("T")[1].slice(0,8)===btn.dataset.valor;
+            }).length;
+            const pasada=horaYaPaso(fecha,btn.dataset.valor) && btn.dataset.valor!==horaOriginal;
+            btn.disabled=pasada;
+            btn.classList.remove("ocupada");
+            btn.classList.toggle("con-citas",count>0);
+            btn.classList.toggle("seleccionada",btn.dataset.valor===horaOriginal&&!pasada);
+            btn.dataset.citasExistentes=String(count);
+            btn.title=pasada
+                ? "Este horario ya pasó"
+                : count>0
+                    ? `Ya existe ${count} ${count===1?"cita":"citas"} a esta hora. Puedes seleccionar este horario.`
+                    : "Horario disponible";
+            btn.style.backgroundColor=pasada?"#e2e8f0":"";
+            btn.style.color=pasada?"#94a3b8":"";
+            btn.style.cursor=pasada?"not-allowed":"pointer";
         });
     }catch(error){
-        console.error("Error al consultar horarios ocupados:",error);
-        botones.forEach(b=>{b.disabled=true;b.classList.add("ocupada");b.title="No se pudo verificar disponibilidad";});
-        const fb=document.getElementById(solicitudTipo==="modificar"?"feedback-modificar-admin":"feedback-cita");
-        if(fb){fb.style.color="#dc2626";fb.textContent="No se pudieron consultar los horarios. Intenta nuevamente.";}
+        console.error("Error al consultar citas existentes:",error);
+        if(solicitud!==(solicitudTipo==="modificar"?solicitudModAdmin:solicitudNuevaAdmin))return;
+        botones.forEach(btn=>{
+            const pasada=horaYaPaso(fecha,btn.dataset.valor)&&btn.dataset.valor!==horaOriginal;
+            btn.disabled=pasada;
+            btn.classList.remove("ocupada","con-citas");
+            btn.dataset.citasExistentes="0";
+            btn.title=pasada?"Este horario ya pasó":"No se pudo consultar cuántas citas existen; puedes seleccionar el horario.";
+            btn.style.backgroundColor=pasada?"#e2e8f0":"";
+            btn.style.color=pasada?"#94a3b8":"";
+            btn.style.cursor=pasada?"not-allowed":"pointer";
+        });
     }
 }
 async function cargarHorariosNuevaCitaAdmin(){
@@ -1737,18 +2002,38 @@ function renderizarHorariosDisponibles(fecha=document.getElementById("cita-fecha
 }
 const abrirModalCitaAdminAnterior=abrirModalCita;
 async function abrirModalCita(){
-    document.getElementById("modalNuevaCita").style.display="flex";
-    document.getElementById("formNuevaCita")?.reset();
-    document.getElementById("cita-fecha").value="";document.getElementById("cita-hora").value="";
-    document.getElementById("texto-fecha-seleccionada").textContent="Selecciona una fecha";
-    document.getElementById("horarios-contenedor").innerHTML="<p>Selecciona odontólogo y fecha.</p>";
-    fechaSeleccionada=null;mesCal=new Date().getMonth();añoCal=new Date().getFullYear();
+    const modal=document.getElementById("modalNuevaCita");
+    const form=document.getElementById("formNuevaCita");
+    modal.style.display="flex";
+    form?.reset();
+    const hoy=new Date();
+    hoy.setHours(0,0,0,0);
+    const iso=fechaISOAdmin(hoy);
+    document.getElementById("cita-fecha").value=iso;
+    document.getElementById("cita-hora").value="";
+    document.getElementById("texto-fecha-seleccionada").textContent=`${String(hoy.getDate()).padStart(2,"0")}/${String(hoy.getMonth()+1).padStart(2,"0")}/${hoy.getFullYear()}`;
+    document.getElementById("calendario-flotante").style.display="none";
+    document.getElementById("feedback-cita").textContent="";
+    document.getElementById("horarios-contenedor").innerHTML="<p>Consultando horarios...</p>";
+    fechaSeleccionada=hoy;
+    mesCal=hoy.getMonth();añoCal=hoy.getFullYear();
+
     await cargarSelectsModalCita();
+    configurarBusquedaPacienteCitaAdmin();
+    const busqueda=document.querySelector(".busqueda-paciente-cita-admin");
+    if(busqueda){busqueda.value="";busqueda.setCustomValidity("");}
     await cargarOdontologosModalesAdmin();
     await cargarHorariosNuevaCitaAdmin();
     renderizarCalendario();
+    renderizarHorariosDisponibles(iso);
 }
 document.addEventListener("DOMContentLoaded",()=>{
+    document.getElementById("cita-servicio")?.addEventListener("change",()=>{
+        const select=document.getElementById("cita-servicio");
+        const costo=document.getElementById("costo-cita-clicitas");
+        const valor=select?.selectedOptions?.[0]?.dataset?.costo;
+        if(costo)costo.textContent=`$${Number(valor||0).toFixed(2)} MXN`;
+    });
     document.getElementById("cita-odontologo")?.addEventListener("change",async()=>{
         fechaSeleccionada=null;document.getElementById("cita-fecha").value="";document.getElementById("cita-hora").value="";
         document.getElementById("texto-fecha-seleccionada").textContent="Selecciona una fecha";
@@ -1821,25 +2106,72 @@ async function abrirModalModificarAdmin(idCita){
 document.getElementById("formNuevaCita")?.addEventListener("submit",async function(e){
     e.preventDefault();e.stopImmediatePropagation();
     const feedback=document.getElementById("feedback-cita"),btn=document.getElementById("btnConfirmarCita");
-    const paciente=document.getElementById("cita-paciente").value,servicio=document.getElementById("cita-servicio").value;
-    const odontologo=document.getElementById("cita-odontologo").value,fecha=document.getElementById("cita-fecha").value,hora=document.getElementById("cita-hora").value;
-    if(!paciente||!servicio||!odontologo||!fecha||!hora){feedback.style.color="#dc2626";feedback.textContent="Completa los campos y selecciona un horario disponible.";return;}
+    const paciente=document.getElementById("cita-paciente").value;
+    const servicio=document.getElementById("cita-servicio").value;
+    const odontologo=document.getElementById("cita-odontologo").value;
+    const fecha=document.getElementById("cita-fecha").value;
+    const hora=document.getElementById("cita-hora").value;
+
+    if(!paciente||!servicio||!odontologo||!fecha||!hora){
+        feedback.style.color="#dc2626";
+        feedback.textContent="Completa los campos y selecciona un horario.";
+        return;
+    }
+    if(horaYaPaso(fecha,hora)){
+        feedback.style.color="#dc2626";
+        feedback.textContent="Ese horario ya pasó. Selecciona otro.";
+        await verificarDisponibilidadAdmin(fecha,odontologo,document.getElementById("horarios-contenedor"),null,null,"nueva");
+        return;
+    }
+
     try{
-        btn.disabled=true;feedback.style.color="#2563eb";feedback.textContent="Verificando disponibilidad...";
-        const {data,error}=await client.rpc("obtener_horarios_ocupados",{p_fecha:fecha});if(error)throw error;
-        const busy=(data||[]).some(c=>String(c.odontologo)===String(odontologo)&&String(c.fecha_hora||"").split("T")[1]?.slice(0,8)===hora);
-        if(busy||horaYaPaso(fecha,hora)){feedback.style.color="#dc2626";feedback.textContent="Ese horario ya no está disponible. Selecciona otro.";await verificarHorariosOcupados(fecha);return;}
-        feedback.textContent="Agendando cita...";
-        const {error:insertError}=await client.from("Citas").insert([{fecha_hora:`${fecha}T${hora}`,estado:"PENDIENTE",paciente:Number(paciente),odontologo:Number(odontologo),servicio:Number(servicio)}]);
+        btn.disabled=true;
+        feedback.style.color="#2563eb";
+        feedback.textContent="Verificando citas existentes...";
+        let existentes=0;
+        try{
+            const {data,error}=await client.rpc("obtener_horarios_ocupados",{p_fecha:fecha});
+            if(error)throw error;
+            existentes=(data||[]).filter(c=>
+                String(c.odontologo)===String(odontologo) &&
+                String(c.fecha_hora||"").startsWith(fecha) &&
+                String(c.fecha_hora||"").split("T")[1]?.slice(0,8)===hora
+            ).length;
+        }catch(consultaError){
+            console.warn("No se pudo consultar cuántas citas existen en el horario:",consultaError);
+        }
+
+        if(horaYaPaso(fecha,hora)){
+            feedback.style.color="#dc2626";
+            feedback.textContent="Ese horario ya pasó. Selecciona otro.";
+            await verificarDisponibilidadAdmin(fecha,odontologo,document.getElementById("horarios-contenedor"),null,null,"nueva");
+            return;
+        }
+
+        feedback.style.color=existentes>0?"#9a6700":"#2563eb";
+        feedback.textContent=existentes>0
+            ? `Aviso: ya existe ${existentes} ${existentes===1?"cita":"citas"} a esta hora. Se permitirá agendar otra.`
+            : "Agendando cita...";
+
+        const {error:insertError}=await client.from("Citas").insert([{
+            fecha_hora:`${fecha}T${hora}`,
+            estado:"PENDIENTE",
+            paciente:Number(paciente),
+            odontologo:Number(odontologo),
+            servicio:Number(servicio)
+        }]);
         if(insertError)throw insertError;
-        feedback.style.color="#16a34a";feedback.textContent="¡Cita agendada exitosamente!";
+
+        feedback.style.color="#16a34a";
+        feedback.textContent="¡Cita agendada exitosamente!";
         setTimeout(()=>window.location.reload(),900);
     }catch(err){
         console.error(err);
         feedback.style.color="#dc2626";
-        feedback.textContent=err.code==="23505"&&err.message.includes("idx_cita_unica_1_dia")
+        feedback.textContent=err.code==="23505"&&String(err.message||"").includes("idx_cita_unica_1_dia")
             ?"No se pudo agendar: un paciente no puede tener dos citas en un día."
             :"No se pudo agendar: "+err.message;
+    }finally{
+        btn.disabled=false;
     }
-    finally{btn.disabled=false;}
 },true);

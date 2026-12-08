@@ -79,8 +79,14 @@
         <section class="admin-module">
             <div class="panel">
                 <div class="panel-head">
-                    <h2><i class="bi bi-people"></i> Pacientes registrados</h2><button class="primary"
-                        data-action="newPatient">+ Agregar paciente</button>
+                    <h2><i class="bi bi-people"></i> Pacientes registrados</h2>
+                    <div class="panel-head-actions">
+                        <button class="btn-importar-pacientes" type="button"
+                            onclick="abrirModalImportarPacientes()">
+                            <i class="bi bi-file-earmark-arrow-up"></i> Importar datos
+                        </button>
+                        <button class="primary" data-action="newPatient">+ Agregar paciente</button>
+                    </div>
                 </div>
                 <div class="filters"><input id="searchPatient" placeholder="Buscar por nombre, tutor o correo"></div>
                 <div class="tablewrap">
@@ -203,6 +209,57 @@
             </form>
         </div>
     </div>
+
+
+        <!-- MODAL: IMPORTAR PACIENTES DESDE CSV / EXCEL -->
+        <div class="modal-overlay" id="modalImportarPacientes" style="display: none;">
+            <div class="modal-contenido modal-importacion">
+                <div class="modal-header">
+                    <h3>Importar datos de pacientes</h3>
+                    <button class="btn-cerrar" type="button" onclick="cerrarModalImportarPacientes()">
+                        <i class="bi bi-x"></i>
+                    </button>
+                </div>
+
+                <div class="importacion-contenido">
+                    <p class="importacion-descripcion">
+                        Selecciona un archivo <strong>CSV, XLSX o XLS</strong> para registrar varios pacientes en Supabase.
+                    </p>
+
+                    <div class="importacion-instrucciones">
+                        <strong>Columnas aceptadas:</strong>
+                        <code>nombre, apellido, fecha_nac, sexo, cliente, avatar</code>
+                        <span>
+                            La columna <b>id</b> del archivo exportado se ignora porque Supabase genera el identificador.
+                            La fecha de nacimiento puede quedar vacía. Si <b>cliente</b> está vacío, se asignará el usuario
+                            administrador que inició sesión.
+                        </span>
+                    </div>
+
+                    <div class="importacion-archivo">
+                        <label for="archivoPacientesImportar">Archivo de pacientes</label>
+                        <input type="file" id="archivoPacientesImportar"
+                            accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
+                        <button type="button" class="btn-plantilla-importacion" onclick="descargarPlantillaPacientes()">
+                            <i class="bi bi-download"></i> Descargar plantilla CSV
+                        </button>
+                    </div>
+
+                    <div id="resumenImportacionPacientes" class="resumen-importacion" style="display:none;"></div>
+                    <div id="vistaPreviaImportacionPacientes" class="vista-previa-importacion" style="display:none;"></div>
+                    <p id="feedbackImportacionPacientes" class="feedback-importacion" role="status" aria-live="polite"></p>
+
+                    <div class="acciones-importacion">
+                        <button type="button" class="btn-secundario-modal" onclick="cerrarModalImportarPacientes()">
+                            Cancelar
+                        </button>
+                        <button type="button" class="btn-confirmar-importacion" id="btnProcesarImportacionPacientes" disabled>
+                            <i class="bi bi-cloud-upload"></i> Importar pacientes
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
 
 
     <!-- MODAL: EDITAR PACIENTE (Pégalo aquí, justo abajo del modal de registro) -->
@@ -344,6 +401,7 @@
 </body>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="../scripts/skeleton.js"></script>
     <script src="../scripts/app.js"></script>
 <script src="../scripts/seguridadAdmin.js"></script>
